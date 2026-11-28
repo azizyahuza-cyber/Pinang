@@ -1,0 +1,468 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------- GLOBAL PRIMITIVES ----------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'azizyahuza@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(data) {
+      return isVerifiedUser() && data.ownerUid == request.auth.uid;
+    }
+
+    // ---------------- VALIDATION HELPERS ----------------
+    function isValidUserPublic(data) {
+      return data.keys().hasAll(['ownerUid', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerUid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['SUPERUSER', 'ADMIN_OPERATION', 'ADMIN_FINANCE', 'INVESTOR']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['ownerUid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'email', 'lastSyncedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerUid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('lastSyncedAt' in data) || (data.lastSyncedAt is string && data.lastSyncedAt.size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchase(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'recordId', 'purchaseNumber', 'date', 'farmerId', 'farmerName',
+          'gradeId', 'gradeName', 'weightKg', 'pricePerKg', 'totalAmount',
+          'paymentStatus', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'recordId', 'purchaseNumber', 'date', 'farmerId', 'farmerName',
+          'gradeId', 'gradeName', 'weightKg', 'pricePerKg', 'totalAmount',
+          'paymentStatus', 'notes', 'photoCount', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.recordId)
+        && data.purchaseNumber is string && data.purchaseNumber.size() >= 1 && data.purchaseNumber.size() <= 80
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 32
+        && data.farmerId is string && data.farmerId.size() >= 1 && data.farmerId.size() <= 128
+        && data.farmerName is string && data.farmerName.size() >= 1 && data.farmerName.size() <= 160
+        && data.gradeId is string && data.gradeId.size() >= 1 && data.gradeId.size() <= 128
+        && data.gradeName is string && data.gradeName.size() >= 1 && data.gradeName.size() <= 120
+        && data.weightKg is number && data.weightKg >= 0
+        && data.pricePerKg is number && data.pricePerKg >= 0
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.paymentStatus in ['PAID', 'PENDING', 'PARTIAL']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && (!('photoCount' in data) || (data.photoCount is number && data.photoCount >= 0 && data.photoCount <= 50))
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSale(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'recordId', 'invoiceNumber', 'date', 'buyerId', 'buyerName',
+          'gradeId', 'gradeName', 'weightKg', 'pricePerKg', 'totalAmount',
+          'paymentStatus', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'recordId', 'invoiceNumber', 'date', 'buyerId', 'buyerName',
+          'gradeId', 'gradeName', 'weightKg', 'pricePerKg', 'totalAmount',
+          'paymentStatus', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.recordId)
+        && data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 80
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 32
+        && data.buyerId is string && data.buyerId.size() >= 1 && data.buyerId.size() <= 128
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 160
+        && data.gradeId is string && data.gradeId.size() >= 1 && data.gradeId.size() <= 128
+        && data.gradeName is string && data.gradeName.size() >= 1 && data.gradeName.size() <= 120
+        && data.weightKg is number && data.weightKg >= 0
+        && data.pricePerKg is number && data.pricePerKg >= 0
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.paymentStatus in ['PAID', 'UNPAID', 'PENDING']
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCashAdvance(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'recordId', 'caNumber', 'date', 'purpose',
+          'requestedAmount', 'approvedAmount', 'remainingAmount',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'recordId', 'caNumber', 'date', 'purpose',
+          'requestedAmount', 'approvedAmount', 'remainingAmount',
+          'status', 'targetRegion', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.recordId)
+        && data.caNumber is string && data.caNumber.size() >= 1 && data.caNumber.size() <= 80
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 32
+        && data.purpose is string && data.purpose.size() >= 1 && data.purpose.size() <= 300
+        && data.requestedAmount is number && data.requestedAmount >= 0
+        && data.approvedAmount is number && data.approvedAmount >= 0
+        && data.remainingAmount is number && data.remainingAmount >= 0
+        && data.status in ['PENDING', 'APPROVED', 'DISBURSED', 'SETTLED', 'REJECTED']
+        && (!('targetRegion' in data) || (data.targetRegion is string && data.targetRegion.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOpex(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'recordId', 'transactionNumber', 'date', 'category',
+          'amount', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'recordId', 'transactionNumber', 'date', 'category',
+          'description', 'amount', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.recordId)
+        && data.transactionNumber is string && data.transactionNumber.size() >= 1 && data.transactionNumber.size() <= 80
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 32
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 120
+        && (!('description' in data) || (data.description is string && data.description.size() <= 400))
+        && data.amount is number && data.amount >= 0
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConditionReport(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'recordId', 'reportDate', 'gradeName',
+          'driedStockKg', 'readyToSellKg', 'reportedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'recordId', 'reportDate', 'gradeName',
+          'driedStockKg', 'readyToSellKg', 'moisturePct', 'notes',
+          'reportedByName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.recordId)
+        && data.reportDate is string && data.reportDate.size() >= 4 && data.reportDate.size() <= 32
+        && data.gradeName is string && data.gradeName.size() >= 1 && data.gradeName.size() <= 120
+        && data.driedStockKg is number && data.driedStockKg >= 0
+        && data.readyToSellKg is number && data.readyToSellKg >= 0
+        && (!('moisturePct' in data) || (data.moisturePct is number && data.moisturePct >= 0 && data.moisturePct <= 100))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.reportedByName is string && data.reportedByName.size() >= 1 && data.reportedByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyPriceReport(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'recordId', 'reportDate', 'gradeName',
+          'buyPricePerKg', 'sellPricePerKg', 'recordedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'recordId', 'reportDate', 'gradeName',
+          'buyPricePerKg', 'sellPricePerKg', 'notes',
+          'recordedByName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.recordId)
+        && data.reportDate is string && data.reportDate.size() >= 4 && data.reportDate.size() <= 32
+        && data.gradeName is string && data.gradeName.size() >= 1 && data.gradeName.size() <= 120
+        && data.buyPricePerKg is number && data.buyPricePerKg >= 0
+        && data.sellPricePerKg is number && data.sellPricePerKg >= 0
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
+        && data.recordedByName is string && data.recordedByName.size() >= 1 && data.recordedByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'recordId', 'timestamp', 'userName', 'userRole',
+          'actionType', 'module', 'details', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'recordId', 'timestamp', 'userName', 'userRole',
+          'actionType', 'module', 'targetRef', 'details', 'createdAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.recordId)
+        && data.timestamp is string && data.timestamp.size() >= 4 && data.timestamp.size() <= 64
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && data.userRole is string && data.userRole.size() >= 1 && data.userRole.size() <= 40
+        && data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 40
+        && data.module is string && data.module.size() >= 1 && data.module.size() <= 80
+        && (!('targetRef' in data) || (data.targetRef is string && data.targetRef.size() <= 120))
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------- COLLECTION MATCH RULES ----------------
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid) && adminUid == request.auth.uid;
+      allow list, write: if false;
+    }
+
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    match /users/{userId}/public/{docId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && isValidId(docId) && (userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser() && isValidId(userId) && isValidId(docId)
+        && userId == request.auth.uid
+        && isValidUserPublic(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(userId) && isValidId(docId)
+        && isValidUserPublic(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            userId == request.auth.uid
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
+    }
+
+    match /users/{userId}/private/{docId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && isValidId(docId) && (userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser() && isValidId(userId) && isValidId(docId)
+        && userId == request.auth.uid
+        && isValidUserPrivate(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(userId) && isValidId(docId)
+        && isValidUserPrivate(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'lastSyncedAt', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
+    }
+
+    match /purchases/{purchaseId} {
+      allow get: if isVerifiedUser() && isValidId(purchaseId) && (isOwner(existing()) || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser() && isValidId(purchaseId)
+        && isValidPurchase(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().recordId == purchaseId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(purchaseId)
+        && isValidPurchase(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().recordId == existing().recordId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'farmerId', 'farmerName', 'gradeId', 'gradeName',
+              'weightKg', 'pricePerKg', 'totalAmount', 'paymentStatus',
+              'notes', 'photoCount', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(purchaseId) && (isOwner(existing()) || isAdmin());
+    }
+
+    match /sales/{saleId} {
+      allow get: if isVerifiedUser() && isValidId(saleId) && (isOwner(existing()) || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser() && isValidId(saleId)
+        && isValidSale(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().recordId == saleId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(saleId)
+        && isValidSale(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().recordId == existing().recordId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'buyerId', 'buyerName', 'gradeId', 'gradeName',
+              'weightKg', 'pricePerKg', 'totalAmount', 'paymentStatus', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(saleId) && (isOwner(existing()) || isAdmin());
+    }
+
+    match /cashAdvances/{caId} {
+      allow get: if isVerifiedUser() && isValidId(caId) && (isOwner(existing()) || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser() && isValidId(caId)
+        && isValidCashAdvance(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().recordId == caId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(caId)
+        && isValidCashAdvance(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().recordId == existing().recordId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(existing())
+            && existing().status != 'SETTLED'
+            && existing().status != 'REJECTED'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'purpose', 'requestedAmount', 'approvedAmount', 'remainingAmount',
+              'status', 'targetRegion', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(caId) && (isOwner(existing()) || isAdmin());
+    }
+
+    match /opexTransactions/{opexId} {
+      allow get: if isVerifiedUser() && isValidId(opexId) && (isOwner(existing()) || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser() && isValidId(opexId)
+        && isValidOpex(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().recordId == opexId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(opexId)
+        && isValidOpex(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().recordId == existing().recordId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'category', 'description', 'amount', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(opexId) && (isOwner(existing()) || isAdmin());
+    }
+
+    match /conditionReports/{reportId} {
+      allow get: if isVerifiedUser() && isValidId(reportId) && (isOwner(existing()) || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser() && isValidId(reportId)
+        && isValidConditionReport(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().recordId == reportId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(reportId)
+        && isValidConditionReport(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().recordId == existing().recordId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'reportDate', 'gradeName', 'driedStockKg', 'readyToSellKg',
+              'moisturePct', 'notes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(reportId) && (isOwner(existing()) || isAdmin());
+    }
+
+    match /dailyPriceReports/{priceId} {
+      allow get: if isVerifiedUser() && isValidId(priceId) && (isOwner(existing()) || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser() && isValidId(priceId)
+        && isValidDailyPriceReport(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().recordId == priceId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(priceId)
+        && isValidDailyPriceReport(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().recordId == existing().recordId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'reportDate', 'gradeName', 'buyPricePerKg', 'sellPricePerKg',
+              'notes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(priceId) && (isOwner(existing()) || isAdmin());
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isVerifiedUser() && isValidId(logId) && (isOwner(existing()) || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser() && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().recordId == logId
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

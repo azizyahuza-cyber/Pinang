@@ -33,7 +33,7 @@ export const INITIAL_5_USERS: User[] = [
     title: 'Super User / Direktur Utama (Akses Seluruh Menu & Otoritas Penuh)',
     status: 'ACTIVE',
     createdAt: '2026-01-10',
-    password: 'password123',
+    password: 'sahabat123',
     mustChangePassword: false,
     resetStatus: 'NONE'
   },
@@ -47,7 +47,7 @@ export const INITIAL_5_USERS: User[] = [
     title: 'Admin Operational (Input Beli Multi-Grade, Gudang/Stok & Jual)',
     status: 'ACTIVE',
     createdAt: '2026-01-15',
-    password: 'password123',
+    password: 'sahabat123',
     mustChangePassword: false,
     resetStatus: 'NONE'
   },
@@ -61,7 +61,7 @@ export const INITIAL_5_USERS: User[] = [
     title: 'Admin Finance (COA, Laporan Keuangan, Tutup Buku & CA)',
     status: 'ACTIVE',
     createdAt: '2026-01-15',
-    password: 'password123',
+    password: 'sahabat123',
     mustChangePassword: false,
     resetStatus: 'NONE'
   },

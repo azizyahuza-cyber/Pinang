@@ -1,25 +1,22 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { 
-  Building2, 
-  Truck, 
-  TrendingUp, 
-  Wallet, 
-  Database, 
-  LogOut, 
-  SunMedium,
+import {
+  Building2,
+  Truck,
+  TrendingUp,
+  Wallet,
+  Database,
+  LogOut,
   Receipt,
   Boxes,
   FileSpreadsheet,
   LockKeyhole,
   Layers,
-  Sparkles,
   Bell,
   Cloud,
   History,
   Users2,
   KeyRound,
-  Lock,
   CheckCircle2,
   AlertCircle,
   X,
@@ -30,27 +27,24 @@ import { GoogleDriveSyncModal } from './GoogleDriveSyncModal';
 import { isNotificationForUser } from '../utils/notificationFilter';
 
 export const Header: React.FC = () => {
-  const { 
-    currentUser, 
-    logout, 
-    activeView, 
+  const {
+    currentUser,
+    logout,
+    activeView,
     setActiveView,
     cashAdvances,
     pendingAuthorizations,
     notifications,
     changePassword,
-    gdriveAccount,
-    isDriveSynced,
+    isDriveConnected,
+    driveSyncStatus,
     calculateAgingDays,
-    cleanseAllTransactions,
     markAllNotificationsAsRead
   } = useApp();
 
   const [isBellModalOpen, setIsBellModalOpen] = useState(false);
   const [hasOpenedBell, setHasOpenedBell] = useState(false);
   const [isDriveModalOpen, setIsDriveModalOpen] = useState(false);
-  const [isCleansingModalOpen, setIsCleansingModalOpen] = useState(false);
-  const [cleansingFeedback, setCleansingFeedback] = useState(false);
 
   // Change Password Modal State
   const [isChangePasswordModalOpen, setIsChangePasswordModalOpen] = useState(false);
@@ -87,7 +81,9 @@ export const Header: React.FC = () => {
     markAllNotificationsAsRead(currentUser.id, currentUser.role);
   };
 
-  const overdueCount = cashAdvances.filter(ca => ca.status === 'DISBURSED' && calculateAgingDays(ca.disbursedDate) > 3).length;
+  const overdueCount = cashAdvances.filter(
+    ca => ca.status === 'DISBURSED' && calculateAgingDays(ca.disbursedDate) > 3
+  ).length;
 
   const getRoleBadge = (role: string) => {
     switch (role) {
@@ -109,44 +105,50 @@ export const Header: React.FC = () => {
   return (
     <>
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
-        {/* Top Sub-bar */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
-          
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold text-[11px]">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>SENTRA BETARA, TANJUNG JABUNG BARAT - JAMBI</span>
+        {/* Clean Brand & User Utility Row (Top clutter removed) */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 pb-2 flex flex-wrap items-center justify-between gap-3">
+          {/* Brand identity with Logo */}
+          <div
+            className="flex items-center gap-3 cursor-pointer"
+            onClick={() => setActiveView(isInv ? 'investor' : 'dashboard')}
+          >
+            <img
+              src="/assets/aistudio/PT_AYAH_Agro_Nusantara_Logo_13d82d9a.png"
+              alt="PT AYAH Agro Nusantara Logo"
+              className="h-10 sm:h-11 w-auto object-contain"
+            />
+            <div>
+              <h1 className="text-sm sm:text-base font-extrabold text-slate-900 leading-tight tracking-tight">
+                PT AYAH AGRO NUSANTARA
+              </h1>
+              <p className="text-[11px] text-emerald-800 font-semibold">
+                Sistem Operasional, Gudang &amp; Laporan Keuangan Terpadu
+              </p>
             </div>
-            
-            {/* Google Drive Status Link */}
-            <button
-              onClick={() => setIsDriveModalOpen(true)}
-              className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 font-semibold text-[11px] transition-colors"
-              title="Klik untuk membuka sinkronisasi dan backup database Google Drive"
-            >
-              <Cloud className="w-3.5 h-3.5 text-blue-600" />
-              <span>G-Drive: {gdriveAccount}</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-            </button>
-
-            {/* Cleansing / Reset Transaksi Button */}
-            {!isInv && (
-              <button
-                onClick={() => setIsCleansingModalOpen(true)}
-                className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 font-bold text-[11px] transition-colors"
-                title="Cleansing seluruh transaksi untuk uji coba trial end-to-end"
-              >
-                <Sparkles className="w-3 h-3 text-rose-600" />
-                <span>Cleansing Transaksi (Trial)</span>
-              </button>
-            )}
           </div>
 
-          {/* User profile, Notification Bell & Logout */}
-          <div className="flex items-center gap-3 ml-auto">
-            
+          {/* Right User Utility Controls */}
+          <div className="flex items-center gap-2.5 ml-auto">
+            {/* Subtle Cloud Sync Modal Trigger */}
+            <button
+              type="button"
+              onClick={() => setIsDriveModalOpen(true)}
+              className={`relative p-1.5 rounded-lg border transition-colors ${
+                isDriveConnected
+                  ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                  : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100 hover:text-slate-700'
+              }`}
+              title="Kelola penyimpanan & sinkronisasi Google Drive (PT AYAH Agro Nusantara)"
+            >
+              <Cloud className={`w-4 h-4 ${driveSyncStatus === 'SYNCING' ? 'animate-pulse' : ''}`} />
+              {isDriveConnected && (
+                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 border border-white" />
+              )}
+            </button>
+
             {/* NOTIFICATION BELL WITH BADGE COUNTER */}
             <button
+              type="button"
               onClick={handleOpenBellModal}
               className="relative p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-slate-100 rounded-lg transition-colors"
               title={`Pusat Otorisasi: ${pendingAuthorCount} permintaan menunggu persetujuan`}
@@ -160,9 +162,6 @@ export const Header: React.FC = () => {
             </button>
 
             <div className="flex items-center gap-2">
-              <span className="text-slate-500 text-xs hidden sm:inline">
-                Login:
-              </span>
               <span className="font-extrabold text-slate-900 text-xs">
                 {currentUser.name}
               </span>
@@ -173,6 +172,7 @@ export const Header: React.FC = () => {
 
             {/* Change Password Button */}
             <button
+              type="button"
               onClick={() => {
                 setIsChangePasswordModalOpen(true);
                 setOldPassword('');
@@ -189,6 +189,7 @@ export const Header: React.FC = () => {
             </button>
 
             <button
+              type="button"
               onClick={logout}
               className="flex items-center gap-1 text-slate-600 hover:text-rose-600 bg-slate-50 hover:bg-rose-50 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-rose-200 transition-colors text-xs font-semibold"
               title="Keluar dari akun dan kembali ke halaman login"
@@ -199,30 +200,13 @@ export const Header: React.FC = () => {
           </div>
         </div>
 
-        {/* Main Nav Bar with Official Logo */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          {/* Brand identity with Logo */}
-          <div className="flex items-center gap-3 cursor-pointer" onClick={() => setActiveView(isInv ? 'investor' : 'dashboard')}>
-            <img 
-              src="/assets/aistudio/PT_AYAH_Agro_Nusantara_Logo_13d82d9a.png" 
-              alt="PT AYAH Agro Nusantara Logo" 
-              className="h-10 sm:h-11 w-auto object-contain"
-            />
-            <div>
-              <h1 className="text-sm sm:text-base font-extrabold text-slate-900 leading-tight tracking-tight">
-                PT AYAH AGRO NUSANTARA
-              </h1>
-              <p className="text-[11px] text-emerald-800 font-semibold">
-                Sistem Operasional, Gudang & Laporan Keuangan Terpadu
-              </p>
-            </div>
-          </div>
-
-          {/* Dynamic Navigation Tabs */}
+        {/* Dynamic Navigation Tabs */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-2.5 pt-1 border-t border-slate-100">
           <nav className="flex items-center gap-1 overflow-x-auto pb-1 md:pb-0 scrollbar-none text-xs">
             {/* Main Dashboard (Non-Investor) */}
             {!isInv && (
               <button
+                type="button"
                 onClick={() => setActiveView('dashboard')}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold transition-all whitespace-nowrap ${
                   activeView === 'dashboard'
@@ -238,6 +222,7 @@ export const Header: React.FC = () => {
             {/* Menu Pembelian Pinang (Op & Super) */}
             {(isSuper || isOp) && (
               <button
+                type="button"
                 onClick={() => setActiveView('purchases')}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold transition-all whitespace-nowrap ${
                   activeView === 'purchases'
@@ -253,6 +238,7 @@ export const Header: React.FC = () => {
             {/* Menu Inventory / Gudang (Op & Super) */}
             {(isSuper || isOp) && (
               <button
+                type="button"
                 onClick={() => setActiveView('inventory')}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold transition-all whitespace-nowrap ${
                   activeView === 'inventory'
@@ -261,13 +247,14 @@ export const Header: React.FC = () => {
                 }`}
               >
                 <Boxes className="w-4 h-4" />
-                <span>Inventory & Gudang</span>
+                <span>Inventory &amp; Gudang</span>
               </button>
             )}
 
             {/* Menu Penjualan Pinang (Op & Super) */}
             {(isSuper || isOp) && (
               <button
+                type="button"
                 onClick={() => setActiveView('sales')}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold transition-all whitespace-nowrap ${
                   activeView === 'sales'
@@ -283,6 +270,7 @@ export const Header: React.FC = () => {
             {/* Menu Daily Report Harga Beli & Jual (Op & Super) */}
             {(isSuper || isOp) && (
               <button
+                type="button"
                 onClick={() => setActiveView('daily_report')}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold transition-all whitespace-nowrap ${
                   activeView === 'daily_report'
@@ -298,6 +286,7 @@ export const Header: React.FC = () => {
             {/* Menu Cash Advance & Settlement (Op, Fin & Super) */}
             {!isInv && (
               <button
+                type="button"
                 onClick={() => setActiveView('ca_settlement')}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold transition-all whitespace-nowrap ${
                   activeView === 'ca_settlement'
@@ -318,6 +307,7 @@ export const Header: React.FC = () => {
             {/* Menu Input Transaction (OPEX & Jurnal Manual) - Finance & Super */}
             {(isSuper || isFin) && (
               <button
+                type="button"
                 onClick={() => setActiveView('input_transaction')}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold transition-all whitespace-nowrap ${
                   activeView === 'input_transaction' || activeView === 'opex'
@@ -333,6 +323,7 @@ export const Header: React.FC = () => {
             {/* Menu Master Data (Petani, Pembeli, Agent, Grade, User, COA) */}
             {!isInv && (
               <button
+                type="button"
                 onClick={() => setActiveView('master_data')}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold transition-all whitespace-nowrap ${
                   activeView === 'master_data'
@@ -348,6 +339,7 @@ export const Header: React.FC = () => {
             {/* Menu Struktur Organisasi */}
             {!isInv && (
               <button
+                type="button"
                 onClick={() => setActiveView('org_structure')}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold transition-all whitespace-nowrap ${
                   activeView === 'org_structure'
@@ -363,6 +355,7 @@ export const Header: React.FC = () => {
             {/* Menu Financial Report (Finance & Super) */}
             {(isSuper || isFin) && (
               <button
+                type="button"
                 onClick={() => setActiveView('financial_reports')}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold transition-all whitespace-nowrap ${
                   activeView === 'financial_reports'
@@ -378,6 +371,7 @@ export const Header: React.FC = () => {
             {/* Menu Close & Open Period (Finance & Super) */}
             {(isSuper || isFin) && (
               <button
+                type="button"
                 onClick={() => setActiveView('close_open_period')}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold transition-all whitespace-nowrap ${
                   activeView === 'close_open_period'
@@ -393,6 +387,7 @@ export const Header: React.FC = () => {
             {/* Menu Investor Portofolio Slot (Investor & Super) */}
             {(isSuper || isInv) && (
               <button
+                type="button"
                 onClick={() => setActiveView('investor')}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold transition-all whitespace-nowrap ${
                   activeView === 'investor'
@@ -408,6 +403,7 @@ export const Header: React.FC = () => {
             {/* Menu Audit Trail (Khusus Super User) */}
             {isSuper && (
               <button
+                type="button"
                 onClick={() => setActiveView('audit_trail')}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold transition-all whitespace-nowrap ${
                   activeView === 'audit_trail'
@@ -435,76 +431,6 @@ export const Header: React.FC = () => {
         onClose={() => setIsDriveModalOpen(false)}
       />
 
-      {/* MODAL CLEANSING TRANSAKSI TRIAL */}
-      {isCleansingModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-2xs p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-3 text-rose-700">
-              <div className="p-2.5 bg-rose-100 rounded-xl">
-                <Sparkles className="w-6 h-6 text-rose-600" />
-              </div>
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">
-                  Cleansing Data Transaksi
-                </h3>
-                <p className="text-xs text-rose-700 font-semibold">
-                  Persiapan Uji Coba Trial End-to-End
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-2 text-xs text-slate-600 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-              <p className="font-semibold text-slate-800">
-                Aksi ini akan membersihkan seluruh data transaksi operasional:
-              </p>
-              <ul className="list-disc pl-4 space-y-1 text-slate-600">
-                <li>Transaksi Pembelian Pinang (di-reset menjadi 0)</li>
-                <li>Invoice Penjualan Pinang (di-reset menjadi 0)</li>
-                <li>Pengajuan & Settlement Cash Advance (di-reset menjadi 0)</li>
-                <li>Transaksi Beban OPEX & Jurnal Manual (di-reset menjadi 0)</li>
-                <li>Pengajuan Slot Investor Aktif (di-reset untuk pengujian baru)</li>
-              </ul>
-              <div className="mt-2 pt-2 border-t border-slate-200 text-emerald-800 font-medium">
-                ✓ <strong>Master Data AMAN:</strong> Petani, Pembeli, Agent Broker, Grade, Struktur Organisasi, Chart of Accounts, dan Periode 2025-2036 tetap dipertahankan utuh.
-              </div>
-              <div className="text-blue-800 font-medium">
-                ☁ Snapshot database otomatis tersimpan & dicadangkan ke Google Drive (<strong>{gdriveAccount}</strong>).
-              </div>
-            </div>
-
-            {cleansingFeedback ? (
-              <div className="p-3 bg-emerald-100 text-emerald-900 rounded-xl text-center font-bold text-xs">
-                Transaksi berhasil dibersihkan! Sistem siap untuk uji coba dari nol.
-              </div>
-            ) : (
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsCleansingModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 text-slate-700 font-bold rounded-lg hover:bg-slate-50 text-xs"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    cleanseAllTransactions();
-                    setCleansingFeedback(true);
-                    setTimeout(() => {
-                      setCleansingFeedback(false);
-                      setIsCleansingModalOpen(false);
-                    }, 1800);
-                  }}
-                  className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white font-extrabold rounded-lg text-xs shadow-xs"
-                >
-                  Ya, Bersihkan Transaksi Sekarang
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* MODAL UBAH PASSWORD */}
       {isChangePasswordModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-2xs p-4">
@@ -524,6 +450,7 @@ export const Header: React.FC = () => {
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setIsChangePasswordModalOpen(false)}
                 className="text-slate-400 hover:text-slate-700"
               >
@@ -533,11 +460,11 @@ export const Header: React.FC = () => {
 
             {passwordSuccess ? (
               <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-900 text-xs font-bold flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                 <span>{passwordSuccess}</span>
               </div>
             ) : (
-              <form 
+              <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   setPasswordError(null);
@@ -560,26 +487,26 @@ export const Header: React.FC = () => {
                   } else {
                     setPasswordError(res.message);
                   }
-                }} 
+                }}
                 className="space-y-3.5 text-xs"
               >
                 {passwordError && (
                   <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-semibold flex items-center gap-1.5">
-                    <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                     <span>{passwordError}</span>
                   </div>
                 )}
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Kata Sandi Saat Ini / Standar *
+                    Kata Sandi Saat Ini *
                   </label>
                   <input
                     type="password"
                     required
                     value={oldPassword}
                     onChange={(e) => setOldPassword(e.target.value)}
-                    placeholder="Masukkan kata sandi saat ini (default: password123)"
+                    placeholder="Masukkan kata sandi saat ini"
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-800 focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>

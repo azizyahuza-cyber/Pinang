@@ -1,0 +1,209 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Public workspace profile for an authenticated Google user.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["SUPERUSER", "ADMIN_OPERATION", "ADMIN_FINANCE", "INVESTOR"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated private PII record for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "lastSyncedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "email", "createdAt", "updatedAt"]
+    },
+    "PurchaseRecord": {
+      "title": "PurchaseRecord",
+      "description": "Pinang purchase transaction record stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "purchaseNumber": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "date": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "farmerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "farmerName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "gradeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "gradeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "weightKg": { "type": "number" },
+        "pricePerKg": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["PAID", "PENDING", "PARTIAL"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "photoCount": { "type": "number" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "recordId", "purchaseNumber", "date", "farmerId", "farmerName", "gradeId", "gradeName", "weightKg", "pricePerKg", "totalAmount", "paymentStatus", "createdByName", "createdAt", "updatedAt"]
+    },
+    "SaleRecord": {
+      "title": "SaleRecord",
+      "description": "Pinang sales invoice record stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "date": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "buyerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "gradeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "gradeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "weightKg": { "type": "number" },
+        "pricePerKg": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["PAID", "UNPAID", "PENDING"] },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "recordId", "invoiceNumber", "date", "buyerId", "buyerName", "gradeId", "gradeName", "weightKg", "pricePerKg", "totalAmount", "paymentStatus", "createdByName", "createdAt", "updatedAt"]
+    },
+    "CashAdvanceRecord": {
+      "title": "CashAdvanceRecord",
+      "description": "Operational Cash Advance request and settlement status.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caNumber": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "date": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "purpose": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "requestedAmount": { "type": "number" },
+        "approvedAmount": { "type": "number" },
+        "remainingAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "DISBURSED", "SETTLED", "REJECTED"] },
+        "targetRegion": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "recordId", "caNumber", "date", "purpose", "requestedAmount", "approvedAmount", "remainingAmount", "status", "createdAt", "updatedAt"]
+    },
+    "OpexRecord": {
+      "title": "OpexRecord",
+      "description": "Operational expense transaction record.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transactionNumber": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "date": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "amount": { "type": "number" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "recordId", "transactionNumber", "date", "category", "amount", "createdByName", "createdAt", "updatedAt"]
+    },
+    "ConditionReportRecord": {
+      "title": "ConditionReportRecord",
+      "description": "Daily physical warehouse stock condition report (dried & ready-to-sell kg).",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportDate": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "gradeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "driedStockKg": { "type": "number" },
+        "readyToSellKg": { "type": "number" },
+        "moisturePct": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "reportedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "recordId", "reportDate", "gradeName", "driedStockKg", "readyToSellKg", "reportedByName", "createdAt", "updatedAt"]
+    },
+    "DailyPriceRecord": {
+      "title": "DailyPriceRecord",
+      "description": "Daily buy and sell price report for pinang grades.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportDate": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "gradeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "buyPricePerKg": { "type": "number" },
+        "sellPricePerKg": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "recordedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "recordId", "reportDate", "gradeName", "buyPricePerKg", "sellPricePerKg", "recordedByName", "createdAt", "updatedAt"]
+    },
+    "AuditLogRecord": {
+      "title": "AuditLogRecord",
+      "description": "Immutable operational and financial audit log entry.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userRole": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "actionType": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "module": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetRef": { "type": "string", "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "recordId", "timestamp", "userName", "userRole", "actionType", "module", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/public/{docId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public profile for authenticated operator session"
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated private email and sync metadata"
+    },
+    "/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/PurchaseRecord" },
+      "description": "Pinang purchase transactions"
+    },
+    "/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/SaleRecord" },
+      "description": "Pinang sales invoices"
+    },
+    "/cashAdvances/{caId}": {
+      "schema": { "$ref": "#/entities/CashAdvanceRecord" },
+      "description": "Operational cash advances"
+    },
+    "/opexTransactions/{opexId}": {
+      "schema": { "$ref": "#/entities/OpexRecord" },
+      "description": "Operational expense records"
+    },
+    "/conditionReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ConditionReportRecord" },
+      "description": "Physical warehouse stock condition reports"
+    },
+    "/dailyPriceReports/{priceId}": {
+      "schema": { "$ref": "#/entities/DailyPriceRecord" },
+      "description": "Daily pinang buy and sell price reports"
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogRecord" },
+      "description": "Audit trail entries across all actions"
+    }
+  }
+}

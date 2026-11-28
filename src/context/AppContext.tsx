@@ -51,8 +51,27 @@ import {
   saveToPersistentStorage, 
   loadFromPersistentStorage, 
   downloadDriveBackupJson, 
-  GDRIVE_ACCOUNT 
+  GDRIVE_ACCOUNT,
+  TARGET_DRIVE_FOLDER_NAME,
+  DriveFileInfo,
+  ensureCompanyDriveFolder,
+  listFilesInCompanyFolder,
+  syncSnapshotToGoogleDrive,
+  loadDatabaseFromGoogleDrive,
+  deleteFileFromGoogleDrive
 } from '../utils/driveStorage';
+import {
+  initGoogleAuth,
+  googleSignIn,
+  getGoogleAccessToken,
+  getCurrentGoogleUser,
+  googleSignOut
+} from '../utils/googleAuth';
+import { FIREBASE_CONSOLE_URL } from '../utils/firebaseClient';
+import {
+  syncWorkspaceSnapshotToFirestore,
+  FirestoreSyncCounts
+} from '../utils/firestoreSync';
 import { isNotificationForUser } from '../utils/notificationFilter';
 
 export const SIMULATED_TODAY = '2026-10-23';
@@ -205,11 +224,32 @@ interface AppContextType {
   // Audit Trail & Logging
   logAuditTrail: (actionType: AuditTrailLog['actionType'], module: string, targetRef: string, details: string) => void;
   
-  // Google Drive & Persistence
+  // Google Drive, Firebase Firestore & Persistence
   gdriveAccount: string;
+  driveUserEmail: string | null;
+  driveFolderName: string;
+  driveFolderId: string | null;
+  driveFolderUrl: string | null;
+  driveFiles: DriveFileInfo[];
+  isDriveConnected: boolean;
   isDriveSynced: boolean;
+  driveSyncStatus: 'IDLE' | 'SYNCING' | 'SAVED' | 'NEEDS_AUTH' | 'ERROR';
+  driveSyncError: string | null;
+  driveAutoSaveEnabled: boolean;
   lastDriveSyncTime: string;
-  syncGoogleDrive: () => void;
+  isFirebaseConnected: boolean;
+  firebaseSyncStatus: 'IDLE' | 'SYNCING' | 'SAVED' | 'NEEDS_AUTH' | 'ERROR';
+  firebaseSyncError: string | null;
+  firebaseDocCounts: FirestoreSyncCounts | null;
+  lastFirebaseSyncTime: string;
+  firebaseConsoleUrl: string;
+  syncToFirestoreNow: () => Promise<boolean>;
+  connectGoogleDrive: () => Promise<{ success: boolean; hasExistingCloudData?: boolean; error?: string }>;
+  disconnectGoogleDrive: () => Promise<void>;
+  setDriveAutoSaveEnabled: (enabled: boolean) => void;
+  syncGoogleDrive: () => Promise<boolean>;
+  restoreFromGoogleDriveCloud: () => Promise<boolean>;
+  deleteDriveCloudFile: (fileId: string) => Promise<boolean>;
   downloadDriveBackup: () => void;
   restoreFromDriveJson: (jsonData: any) => boolean;
   cleanseAllTransactions: () => void;
@@ -230,10 +270,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Load initial persistent state if available
   const savedState = useMemo(() => loadFromPersistentStorage(), []);
 
-  const [users, setUsers] = useState<User[]>(savedState?.users || INITIAL_5_USERS);
-  const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    return users.find(u => u.role === 'SUPERUSER') || users[0] || null;
-  });
+  const migratedUsers = useMemo(() => {
+    const targetEmails = new Set([
+      'owner@ayahagronusantara.co.id',
+      'operation@ayahagronusantara.co.id',
+      'finance@ayahagronusantara.co.id'
+    ]);
+    const baseUsers: User[] = savedState?.users || INITIAL_5_USERS;
+    return baseUsers.map((u) =>
+      targetEmails.has(u.email.toLowerCase()) && (!u.password || u.password === 'password123')
+        ? { ...u, password: 'sahabat123' }
+        : u
+    );
+  }, [savedState]);
+
+  const [users, setUsers] = useState<User[]>(migratedUsers);
+  // No automatic login: main screen starts with manual username & password login
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
 
   const [cashAdvances, setCashAdvances] = useState<CashAdvance[]>(savedState?.cashAdvances || INITIAL_CASH_ADVANCES);
   const [purchases, setPurchases] = useState<PurchaseTransaction[]>(savedState?.purchases || INITIAL_PURCHASES);
@@ -259,39 +312,161 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeView, setActiveView] = useState<string>('dashboard');
   const [showAgingPopup, setShowAgingPopup] = useState<boolean>(true);
   
-  // Google Drive Sync State
-  const [isDriveSynced, setIsDriveSynced] = useState<boolean>(true);
-  const [lastDriveSyncTime, setLastDriveSyncTime] = useState<string>(new Date().toLocaleString('id-ID'));
+  // Real Google Drive & Firebase Firestore Sync State
+  const [driveUserEmail, setDriveUserEmail] = useState<string | null>(null);
+  const [isDriveConnected, setIsDriveConnected] = useState<boolean>(false);
+  const [driveFolderId, setDriveFolderId] = useState<string | null>(null);
+  const [driveFolderUrl, setDriveFolderUrl] = useState<string | null>(null);
+  const [driveFiles, setDriveFiles] = useState<DriveFileInfo[]>([]);
+  const [isDriveSynced, setIsDriveSynced] = useState<boolean>(false);
+  const [driveSyncStatus, setDriveSyncStatus] = useState<'IDLE' | 'SYNCING' | 'SAVED' | 'NEEDS_AUTH' | 'ERROR'>('NEEDS_AUTH');
+  const [driveSyncError, setDriveSyncError] = useState<string | null>(null);
+  const [driveAutoSaveEnabled, setDriveAutoSaveEnabled] = useState<boolean>(false);
+  const [lastDriveSyncTime, setLastDriveSyncTime] = useState<string>('Belum disinkronkan ke Cloud');
 
-  // Auto-save to persistent storage on every change
+  const [isFirebaseConnected, setIsFirebaseConnected] = useState<boolean>(false);
+  const [firebaseSyncStatus, setFirebaseSyncStatus] = useState<'IDLE' | 'SYNCING' | 'SAVED' | 'NEEDS_AUTH' | 'ERROR'>('NEEDS_AUTH');
+  const [firebaseSyncError, setFirebaseSyncError] = useState<string | null>(null);
+  const [firebaseDocCounts, setFirebaseDocCounts] = useState<FirestoreSyncCounts | null>(null);
+  const [lastFirebaseSyncTime, setLastFirebaseSyncTime] = useState<string>('Belum disinkronkan');
+
+  // Initialize Firebase Auth listener for Firestore + Google Drive OAuth token
   useEffect(() => {
-    saveToPersistentStorage({
-      users,
-      cashAdvances,
-      purchases,
-      sales,
-      farmers,
-      buyers,
-      grades,
-      agents,
-      masterInvestors,
-      orgMembers,
-      investorSlots,
-      operationalTrips,
-      coaList,
-      periods,
-      opexTransactions,
-      manualJournals,
-      conditionReports,
-      dailyPriceReports,
-      pendingAuthorizations,
-      auditLogs,
-      notifications
-    });
-  }, [
-    users, cashAdvances, purchases, sales, farmers, buyers, grades, agents, 
-    masterInvestors, orgMembers, investorSlots, operationalTrips, coaList, periods, 
+    const unsubscribe = initGoogleAuth(
+      (fbUser, hasDriveToken) => {
+        setIsFirebaseConnected(true);
+        setFirebaseSyncStatus('IDLE');
+        setDriveUserEmail(fbUser.email || GDRIVE_ACCOUNT);
+        if (hasDriveToken) {
+          setIsDriveConnected(true);
+          setDriveSyncStatus('IDLE');
+        } else {
+          setIsDriveConnected(false);
+          setDriveSyncStatus('NEEDS_AUTH');
+        }
+      },
+      () => {
+        setIsFirebaseConnected(false);
+        setFirebaseSyncStatus('NEEDS_AUTH');
+        setIsDriveConnected(false);
+        setDriveUserEmail(null);
+        setDriveSyncStatus('NEEDS_AUTH');
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  const buildSnapshotPayload = useCallback(() => ({
+    users,
+    cashAdvances,
+    purchases,
+    sales,
+    farmers,
+    buyers,
+    grades,
+    agents,
+    masterInvestors,
+    orgMembers,
+    investorSlots,
+    operationalTrips,
+    coaList,
+    periods,
+    opexTransactions,
+    manualJournals,
+    conditionReports,
+    dailyPriceReports,
+    pendingAuthorizations,
+    auditLogs,
+    notifications
+  }), [
+    users, cashAdvances, purchases, sales, farmers, buyers, grades, agents,
+    masterInvestors, orgMembers, investorSlots, operationalTrips, coaList, periods,
     opexTransactions, manualJournals, conditionReports, dailyPriceReports, pendingAuthorizations, auditLogs, notifications
+  ]);
+
+  // Auto-save to localStorage, sync to Firebase Firestore, AND sync to Google Drive folder "PT AYAH Agro Nusantara"
+  useEffect(() => {
+    const snapshot = buildSnapshotPayload();
+    saveToPersistentStorage(snapshot);
+
+    const fbUser = getCurrentGoogleUser();
+    const shouldSyncFirebase = isFirebaseConnected && fbUser != null;
+    const shouldSyncDrive = isDriveConnected && driveAutoSaveEnabled;
+
+    if (!shouldSyncFirebase && !shouldSyncDrive) {
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      if (shouldSyncFirebase && fbUser) {
+        try {
+          setFirebaseSyncStatus('SYNCING');
+          setFirebaseSyncError(null);
+          const counts = await syncWorkspaceSnapshotToFirestore(
+            fbUser,
+            currentUser?.role || 'ADMIN_OPERATION',
+            {
+              purchases,
+              sales,
+              cashAdvances,
+              opexTransactions,
+              conditionReports,
+              dailyPriceReports,
+              auditLogs
+            }
+          );
+          setFirebaseDocCounts(counts);
+          setFirebaseSyncStatus('SAVED');
+          setLastFirebaseSyncTime(new Date().toLocaleString('id-ID'));
+        } catch (err: any) {
+          console.error('Auto-sync Firebase Firestore error:', err);
+          setFirebaseSyncStatus('ERROR');
+          setFirebaseSyncError(err?.message || 'Gagal sinkronisasi ke Firebase Firestore.');
+        }
+      }
+
+      if (shouldSyncDrive) {
+        const token = await getGoogleAccessToken();
+        if (!token) {
+          setIsDriveConnected(false);
+          setDriveSyncStatus('NEEDS_AUTH');
+          return;
+        }
+
+        try {
+          setDriveSyncStatus('SYNCING');
+          setDriveSyncError(null);
+          const res = await syncSnapshotToGoogleDrive(token, snapshot, driveUserEmail, driveFolderId);
+          setDriveFolderId(res.folder.id);
+          if (res.folder.webViewLink) setDriveFolderUrl(res.folder.webViewLink);
+          setDriveFiles(res.files);
+          setIsDriveSynced(true);
+          setDriveSyncStatus('SAVED');
+          setLastDriveSyncTime(new Date().toLocaleString('id-ID'));
+        } catch (err: any) {
+          console.error('Auto-sync Google Drive error:', err);
+          setDriveSyncStatus('ERROR');
+          setDriveSyncError(err?.message || 'Gagal sinkronisasi ke Google Drive.');
+        }
+      }
+    }, 650);
+
+    return () => clearTimeout(timer);
+  }, [
+    buildSnapshotPayload,
+    isFirebaseConnected,
+    isDriveConnected,
+    driveAutoSaveEnabled,
+    driveUserEmail,
+    driveFolderId,
+    currentUser?.role,
+    purchases,
+    sales,
+    cashAdvances,
+    opexTransactions,
+    conditionReports,
+    dailyPriceReports,
+    auditLogs
   ]);
 
   // Logging function
@@ -326,14 +501,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuditLogs(prev => [newLog, ...prev]);
   };
 
-  const login = (userId: string, inputPassword?: string): { success: boolean; message?: string } => {
-    const found = users.find(u => u.id === userId);
-    if (!found) return { success: false, message: 'Pengguna tidak ditemukan.' };
+  const login = (identifier: string, inputPassword?: string): { success: boolean; message?: string } => {
+    const cleanId = identifier.trim().toLowerCase();
+    const found = users.find(
+      u =>
+        u.id === identifier ||
+        (u.username && u.username.toLowerCase() === cleanId) ||
+        u.email.toLowerCase() === cleanId
+    );
+    if (!found) return { success: false, message: 'Username atau email tidak ditemukan.' };
 
     if (inputPassword !== undefined) {
-      const correctPw = found.password || 'password123';
+      const correctPw = found.password || 'sahabat123';
       if (inputPassword !== correctPw) {
-        return { success: false, message: 'Kata sandi salah. Silakan coba lagi atau minta reset ke Super User.' };
+        return { success: false, message: 'Password salah. Silakan periksa kembali atau minta reset ke Super User.' };
       }
     }
 
@@ -351,7 +532,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const user = users.find(u => u.id === userId);
     if (!user) return { success: false, message: 'User tidak ditemukan.' };
     
-    const currentPw = user.password || 'password123';
+    const currentPw = user.password || 'sahabat123';
     if (oldPassword !== currentPw) {
       return { success: false, message: 'Kata sandi lama yang Anda masukkan salah.' };
     }
@@ -510,26 +691,232 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }).format(val);
   };
 
-  // Google Drive Manual Sync
-  const syncGoogleDrive = () => {
-    saveToPersistentStorage({
-      users, cashAdvances, purchases, sales, farmers, buyers, grades, agents,
-      masterInvestors, orgMembers, investorSlots, operationalTrips, coaList, periods,
-      opexTransactions, conditionReports, dailyPriceReports, pendingAuthorizations, auditLogs
-    });
-    setIsDriveSynced(true);
-    const syncTime = new Date().toLocaleString('id-ID');
-    setLastDriveSyncTime(syncTime);
-    logAuditTrail('DRIVE_SYNC', 'Google Drive', GDRIVE_ACCOUNT, `Sinkronisasi database snapshot berhasil ke folder Google Drive (${GDRIVE_ACCOUNT})`);
+  const syncToFirestoreNow = async (): Promise<boolean> => {
+    const fbUser = getCurrentGoogleUser();
+    if (!fbUser) {
+      setFirebaseSyncStatus('NEEDS_AUTH');
+      setFirebaseSyncError('Silakan Sign in with Google terlebih dahulu untuk menyinkronkan data ke Firebase Firestore.');
+      return false;
+    }
+
+    try {
+      setFirebaseSyncStatus('SYNCING');
+      setFirebaseSyncError(null);
+      const counts = await syncWorkspaceSnapshotToFirestore(
+        fbUser,
+        currentUser?.role || 'ADMIN_OPERATION',
+        {
+          purchases,
+          sales,
+          cashAdvances,
+          opexTransactions,
+          conditionReports,
+          dailyPriceReports,
+          auditLogs
+        }
+      );
+      setFirebaseDocCounts(counts);
+      setIsFirebaseConnected(true);
+      setFirebaseSyncStatus('SAVED');
+      setLastFirebaseSyncTime(new Date().toLocaleString('id-ID'));
+      return true;
+    } catch (err: any) {
+      setFirebaseSyncStatus('ERROR');
+      setFirebaseSyncError(err?.message || 'Gagal sinkronisasi ke Firebase Firestore.');
+      return false;
+    }
+  };
+
+  const connectGoogleDrive = async (): Promise<{ success: boolean; hasExistingCloudData?: boolean; error?: string }> => {
+    try {
+      setDriveSyncStatus('SYNCING');
+      setDriveSyncError(null);
+      const authRes = await googleSignIn();
+      if (!authRes) {
+        setDriveSyncStatus('NEEDS_AUTH');
+        return { success: false, error: 'Gagal menghubungkan akun Google.' };
+      }
+
+      const { user, accessToken } = authRes;
+      setIsFirebaseConnected(true);
+      setDriveUserEmail(user.email || GDRIVE_ACCOUNT);
+
+      // Sync to Firebase Firestore immediately on verified sign-in
+      try {
+        setFirebaseSyncStatus('SYNCING');
+        setFirebaseSyncError(null);
+        const counts = await syncWorkspaceSnapshotToFirestore(
+          user,
+          currentUser?.role || 'ADMIN_OPERATION',
+          {
+            purchases,
+            sales,
+            cashAdvances,
+            opexTransactions,
+            conditionReports,
+            dailyPriceReports,
+            auditLogs
+          }
+        );
+        setFirebaseDocCounts(counts);
+        setFirebaseSyncStatus('SAVED');
+        setLastFirebaseSyncTime(new Date().toLocaleString('id-ID'));
+      } catch (fbErr: any) {
+        setFirebaseSyncStatus('ERROR');
+        setFirebaseSyncError(fbErr?.message || 'Gagal sinkronisasi ke Firebase Firestore.');
+      }
+
+      // Ensure dedicated folder "PT AYAH Agro Nusantara" exists in Google Drive
+      try {
+        const folder = await ensureCompanyDriveFolder(accessToken);
+        setIsDriveConnected(true);
+        setDriveFolderId(folder.id);
+        if (folder.webViewLink) setDriveFolderUrl(folder.webViewLink);
+
+        const files = await listFilesInCompanyFolder(accessToken, folder.id);
+        setDriveFiles(files);
+
+        const hasExistingCloudData = files.some(f => f.name === 'PT_AYAH_Agro_Nusantara_Database.json');
+
+        if (!hasExistingCloudData) {
+          const snapshot = buildSnapshotPayload();
+          const res = await syncSnapshotToGoogleDrive(accessToken, snapshot, user.email, folder.id);
+          setDriveFiles(res.files);
+          setIsDriveSynced(true);
+          setDriveAutoSaveEnabled(true);
+          setDriveSyncStatus('SAVED');
+          setLastDriveSyncTime(new Date().toLocaleString('id-ID'));
+        } else {
+          setDriveSyncStatus('IDLE');
+        }
+
+        logAuditTrail('DRIVE_SYNC', 'Google Drive & Firebase', TARGET_DRIVE_FOLDER_NAME, `Terhubung ke Firebase & Google Drive (${user.email || GDRIVE_ACCOUNT}) folder "${TARGET_DRIVE_FOLDER_NAME}"`);
+        return { success: true, hasExistingCloudData };
+      } catch (driveErr: any) {
+        const driveMsg =
+          driveErr?.message ||
+          'Gagal mengakses folder Google Drive. Pastikan izin akses Google Drive dicentang saat login Google.';
+        setIsDriveConnected(false);
+        setDriveSyncStatus('ERROR');
+        setDriveSyncError(driveMsg);
+        return { success: false, error: driveMsg };
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'Gagal menghubungkan ke Google Drive & Firebase.';
+      setDriveSyncStatus('ERROR');
+      setDriveSyncError(msg);
+      return { success: false, error: msg };
+    }
+  };
+
+  const disconnectGoogleDrive = async () => {
+    await googleSignOut();
+    setIsFirebaseConnected(false);
+    setFirebaseSyncStatus('NEEDS_AUTH');
+    setFirebaseDocCounts(null);
+    setIsDriveConnected(false);
+    setDriveUserEmail(null);
+    setDriveFolderId(null);
+    setDriveFolderUrl(null);
+    setDriveFiles([]);
+    setDriveAutoSaveEnabled(false);
+    setIsDriveSynced(false);
+    setDriveSyncStatus('NEEDS_AUTH');
+  };
+
+  // Google Drive Manual Sync (saves to real Google Drive folder "PT AYAH Agro Nusantara")
+  const syncGoogleDrive = async (): Promise<boolean> => {
+    const snapshot = buildSnapshotPayload();
+    saveToPersistentStorage(snapshot);
+
+    const token = await getGoogleAccessToken();
+    if (!token) {
+      setDriveSyncStatus('NEEDS_AUTH');
+      setDriveSyncError('Silakan Sign in with Google untuk menyimpan data ke folder PT AYAH Agro Nusantara.');
+      return false;
+    }
+
+    try {
+      setDriveSyncStatus('SYNCING');
+      setDriveSyncError(null);
+      const res = await syncSnapshotToGoogleDrive(token, snapshot, driveUserEmail, driveFolderId);
+      setDriveFolderId(res.folder.id);
+      if (res.folder.webViewLink) setDriveFolderUrl(res.folder.webViewLink);
+      setDriveFiles(res.files);
+      setIsDriveSynced(true);
+      setDriveAutoSaveEnabled(true);
+      setDriveSyncStatus('SAVED');
+      const syncTime = new Date().toLocaleString('id-ID');
+      setLastDriveSyncTime(syncTime);
+      logAuditTrail('DRIVE_SYNC', 'Google Drive', TARGET_DRIVE_FOLDER_NAME, `Sinkronisasi database & transaksi berhasil ke folder "${TARGET_DRIVE_FOLDER_NAME}" (${driveUserEmail || GDRIVE_ACCOUNT})`);
+      return true;
+    } catch (err: any) {
+      setDriveSyncStatus('ERROR');
+      setDriveSyncError(err?.message || 'Gagal sinkronisasi ke Google Drive.');
+      return false;
+    }
+  };
+
+  const restoreFromGoogleDriveCloud = async (): Promise<boolean> => {
+    const token = await getGoogleAccessToken();
+    if (!token) {
+      setDriveSyncStatus('NEEDS_AUTH');
+      return false;
+    }
+    try {
+      setDriveSyncStatus('SYNCING');
+      setDriveSyncError(null);
+      const result = await loadDatabaseFromGoogleDrive(token);
+      if (!result || !result.snapshot) {
+        setDriveSyncStatus('ERROR');
+        setDriveSyncError(`File database belum ditemukan di folder "${TARGET_DRIVE_FOLDER_NAME}".`);
+        return false;
+      }
+      setDriveFolderId(result.folder.id);
+      if (result.folder.webViewLink) setDriveFolderUrl(result.folder.webViewLink);
+      const ok = restoreFromDriveJson(result.snapshot);
+      if (ok) {
+        const files = await listFilesInCompanyFolder(token, result.folder.id);
+        setDriveFiles(files);
+        setIsDriveSynced(true);
+        setDriveAutoSaveEnabled(true);
+        setDriveSyncStatus('SAVED');
+        setLastDriveSyncTime(new Date().toLocaleString('id-ID'));
+      }
+      return ok;
+    } catch (err: any) {
+      setDriveSyncStatus('ERROR');
+      setDriveSyncError(err?.message || 'Gagal memuat data dari Google Drive.');
+      return false;
+    }
+  };
+
+  const deleteDriveCloudFile = async (fileId: string): Promise<boolean> => {
+    const token = await getGoogleAccessToken();
+    if (!token) {
+      setDriveSyncStatus('NEEDS_AUTH');
+      return false;
+    }
+    try {
+      setDriveSyncStatus('SYNCING');
+      await deleteFileFromGoogleDrive(token, fileId);
+      if (driveFolderId) {
+        const files = await listFilesInCompanyFolder(token, driveFolderId);
+        setDriveFiles(files);
+      }
+      setDriveSyncStatus('IDLE');
+      logAuditTrail('DELETE', 'Google Drive File', fileId, `Menghapus file di folder Google Drive "${TARGET_DRIVE_FOLDER_NAME}"`);
+      return true;
+    } catch (err: any) {
+      setDriveSyncStatus('ERROR');
+      setDriveSyncError(err?.message || 'Gagal menghapus file di Google Drive.');
+      return false;
+    }
   };
 
   const downloadDriveBackup = () => {
-    downloadDriveBackupJson({
-      users, cashAdvances, purchases, sales, farmers, buyers, grades, agents,
-      masterInvestors, orgMembers, investorSlots, operationalTrips, coaList, periods,
-      opexTransactions, conditionReports, dailyPriceReports, pendingAuthorizations, auditLogs
-    });
-    logAuditTrail('EXPORT_DATA', 'Backup', 'JSON-GDRIVE', `Unduh file backup JSON database Google Drive (${GDRIVE_ACCOUNT})`);
+    downloadDriveBackupJson(buildSnapshotPayload());
+    logAuditTrail('EXPORT_DATA', 'Backup', 'JSON-GDRIVE', `Unduh file backup JSON database (${TARGET_DRIVE_FOLDER_NAME})`);
   };
 
   const restoreFromDriveJson = (jsonData: any): boolean => {
@@ -3028,7 +3415,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPendingAuthorizations(INITIAL_PENDING_AUTHORIZATIONS);
     setAuditLogs(INITIAL_AUDIT_LOGS);
     setNotifications([]);
-    setCurrentUser(INITIAL_5_USERS[0]);
+    setCurrentUser(null);
   };
 
   const markAllNotificationsAsRead = useCallback((userId?: string, userRole?: string) => {
@@ -3157,10 +3544,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteDailyPriceReport,
         generalLedgerEntries,
         logAuditTrail,
-        gdriveAccount: GDRIVE_ACCOUNT,
+        gdriveAccount: driveUserEmail || GDRIVE_ACCOUNT,
+        driveUserEmail,
+        driveFolderName: TARGET_DRIVE_FOLDER_NAME,
+        driveFolderId,
+        driveFolderUrl,
+        driveFiles,
+        isDriveConnected,
         isDriveSynced,
+        driveSyncStatus,
+        driveSyncError,
+        driveAutoSaveEnabled,
         lastDriveSyncTime,
+        isFirebaseConnected,
+        firebaseSyncStatus,
+        firebaseSyncError,
+        firebaseDocCounts,
+        lastFirebaseSyncTime,
+        firebaseConsoleUrl: FIREBASE_CONSOLE_URL,
+        syncToFirestoreNow,
+        connectGoogleDrive,
+        disconnectGoogleDrive,
+        setDriveAutoSaveEnabled,
         syncGoogleDrive,
+        restoreFromGoogleDriveCloud,
+        deleteDriveCloudFile,
         downloadDriveBackup,
         restoreFromDriveJson,
         cleanseAllTransactions,
