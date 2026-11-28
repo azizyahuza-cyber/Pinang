@@ -1,0 +1,6 @@
+{
+  "name": "PinangOps Jambi - Sistem Monitoring Operasional & Keuangan",
+  "description": "Platform Terintegrasi Monitoring Operasional Pembelian, SLA Pengeringan, Inventory Gudang, Cash Advance Aging, Laporan Keuangan, dan Kemitraan Slot Investor PT AYAH AGRO NUSANTARA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
